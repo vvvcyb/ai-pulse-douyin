@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Tweet Card - Douyin Safe Zone Optimized</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      width: 1080px;
+      height: 1440px;
+      background: #000000;
+      color: #e7e9ea;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      padding: 40px 48px 0 48px;
+    }
+
+    /* 顶部微型品牌标签 */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 16px;
+      border-bottom: 1px solid rgba(47, 51, 54, 0.7);
+      flex-shrink: 0;
+    }
+    .radar-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 22px;
+      font-weight: 700;
+      color: #1d9bf0;
+      letter-spacing: 0.5px;
+    }
+    .radar-tag .dot {
+      width: 12px;
+      height: 12px;
+      background: #1d9bf0;
+      border-radius: 50%;
+      box-shadow: 0 0 14px #1d9bf0;
+    }
+    .top-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 20px;
+      color: #8b98a5;
+      font-weight: 600;
+    }
+
+    /* 中间卡片容器：紧凑排布在上半部与中半部，底部留出 300px+ 抖音安全区 */
+    .cards-container {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      margin-top: 18px;
+    }
+
+    /* 推截图上方：发推人权威身份栏 (直接放大展示，无多余前缀) */
+    .author-title-banner {
+      display: flex;
+      align-items: center;
+      background: linear-gradient(90deg, rgba(29, 155, 240, 0.18) 0%, rgba(15, 23, 42, 0.7) 100%);
+      border: 1px solid rgba(29, 155, 240, 0.4);
+      border-left: 8px solid #1d9bf0;
+      border-radius: 18px;
+      padding: 16px 26px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+    .identity-title {
+      font-size: 34px;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: 0.6px;
+      line-height: 1.25;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 真实推特主体容器 (深色拟真卡片) */
+    .tweet-container {
+      background: #16181c;
+      border: 1px solid #2f3336;
+      border-radius: 22px;
+      padding: 26px 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: relative;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+    }
+
+    /* X 官方图标右上角点缀 */
+    .x-logo {
+      position: absolute;
+      top: 26px;
+      right: 30px;
+      width: 26px;
+      height: 26px;
+      fill: #71767b;
+    }
+
+    /* 作者行 */
+    .author-row {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding-right: 36px;
+    }
+    .avatar-wrap {
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      overflow: hidden;
+      background: #2f3336;
+      flex-shrink: 0;
+      position: relative;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    .avatar {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      position: absolute;
+      top: 0;
+      left: 0;
+      border-radius: 50%;
+      z-index: 2;
+    }
+    .avatar-fallback {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(135deg, #1d9bf0 0%, #6366f1 100%);
+      color: #ffffff;
+      font-size: 36px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 1;
+    }
+    .author-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .name-line {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .author-name {
+      font-size: 30px;
+      font-weight: 800;
+      color: #ffffff;
+      line-height: 1.2;
+    }
+    .verified-icon {
+      width: 24px;
+      height: 24px;
+      fill: #1d9bf0;
+      flex-shrink: 0;
+    }
+    .author-meta {
+      font-size: 22px;
+      color: #71767b;
+      font-weight: 400;
+    }
+
+    /* 推特英文正文 */
+    .tweet-text {
+      font-size: 27px;
+      line-height: 1.46;
+      color: #f7f9f9;
+      font-weight: 400;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* 推特底部具体发推时间与浏览量 */
+    .tweet-meta-info {
+      font-size: 19px;
+      color: #71767b;
+      padding-top: 10px;
+      border-top: 1px solid #2f3336;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .tweet-time-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* 真实推特互动数据栏 */
+    .tweet-stats-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      padding-top: 10px;
+      border-top: 1px solid rgba(47, 51, 54, 0.6);
+      color: #71767b;
+      font-size: 18px;
+      font-weight: 500;
+    }
+    .stat-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* 核心精翻与重点拆解区（下半部分：翻译 + 详解 双核合一） */
+    .translation-container {
+      background: linear-gradient(180deg, #0e1726 0%, #090e17 100%);
+      border: 1px solid #1e293b;
+      border-left: 8px solid #38bdf8;
+      border-radius: 22px;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 标签徽章 */
+    .section-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 19px;
+      font-weight: 700;
+      padding: 4px 14px;
+      border-radius: 8px;
+      margin-bottom: 6px;
+    }
+    .trans-tag {
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #38bdf8;
+    }
+    .explain-tag {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fbbf24;
+    }
+
+    /* 1. 中文大白话精翻 */
+    .direct-translation {
+      font-size: 27px;
+      line-height: 1.5;
+      color: #ffffff;
+      font-weight: 500;
+      letter-spacing: 0.3px;
+    }
+
+    /* 分割线 */
+    .section-divider {
+      border-top: 1px dashed rgba(255, 255, 255, 0.12);
+      margin: 4px 0;
+    }
+
+    /* 2. 深度详解要点 */
+    .bullets-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bullet-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: 24px;
+      line-height: 1.45;
+      color: #f1f5f9;
+    }
+    .bullet-num {
+      flex-shrink: 0;
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: #fbbf24;
+      color: #000;
+      font-weight: 800;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 2px;
+    }
+    .bullet-text {
+      flex: 1;
+      font-weight: 500;
+    }
+
+    /* 长推文自动紧凑态：确保译文、深度详解与底部安全区永远完整显示 */
+    body.compact .cards-container { gap: 14px; margin-top: 14px; }
+    body.compact .author-title-banner { padding: 13px 24px; }
+    body.compact .identity-title { font-size: 30px; }
+    body.compact .tweet-container { padding: 20px 26px; gap: 12px; }
+    body.compact .avatar-wrap { width: 62px; height: 62px; }
+    body.compact .author-name { font-size: 27px; }
+    body.compact .tweet-text { font-size: 23px; line-height: 1.4; }
+    body.compact .translation-container { padding: 18px 24px; gap: 10px; }
+    body.compact .direct-translation { font-size: 23px; line-height: 1.44; }
+    body.compact .bullet-item { font-size: 21px; line-height: 1.4; }
+    body.compact .bullet-num { width: 30px; height: 30px; font-size: 14px; }
+  </style>
+</head>
+<body class="{{ 'compact' if compact_mode else '' }}">
+  <!-- 顶部状态栏 -->
+  <div class="top-bar">
+    <div class="radar-tag">
+      <div class="dot"></div>
+      <span>海外科技前沿一手内参</span>
+    </div>
+    <div class="top-pill">
+      <span>硅谷前沿直击</span>
+    </div>
+  </div>
+
+  <!-- 中部卡片区域：发推人身份 + 真实推特截图 + 中文精翻与详解 -->
+  <div class="cards-container">
+
+    <!-- 发推人权威身份栏 (直接放大展示头衔，醒目权威) -->
+    <div class="author-title-banner">
+      <div class="identity-title">{{ author_title }}</div>
+    </div>
+
+    <!-- 真实推特截图级卡片 -->
+    <div class="tweet-container">
+      <!-- X Logo -->
+      <svg class="x-logo" viewBox="0 0 24 24">
+        <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+      </svg>
+
+      <!-- 作者信息 -->
+      <div class="author-row">
+        <div class="avatar-wrap">
+          <div class="avatar-fallback">{{ author_name[0] }}</div>
+          {% if author_avatar %}
+          <img class="avatar" src="{{ author_avatar }}" alt="{{ author_name }}" onerror="this.style.display='none';">
+          {% endif %}
+        </div>
+        <div class="author-info">
+          <div class="name-line">
+            <span class="author-name">{{ author_name }}</span>
+            <svg class="verified-icon" viewBox="0 0 24 24">
+              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+            </svg>
+          </div>
+          <div class="author-meta">{{ author_handle }}</div>
+        </div>
+      </div>
+
+      <!-- 英文推特原文 -->
+      <div class="tweet-text">{{ original_text }}</div>
+
+      <!-- 具体发推时间与真实浏览量（仅在有真实数据时展示，不伪造数字） -->
+      <div class="tweet-meta-info">
+        <div class="tweet-time-wrap">
+          <span>{{ published_exact_time }}</span>
+          {% if tweet_views %}
+          <span>·</span>
+          <span>{{ tweet_views }} 次查看</span>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if tweet_replies or tweet_reposts or tweet_likes or tweet_bookmarks %}
+      <!-- 真实推特互动数据栏 -->
+      <div class="tweet-stats-bar">
+        {% if tweet_replies %}<div class="stat-item">💬 {{ tweet_replies }}</div>{% endif %}
+        {% if tweet_reposts %}<div class="stat-item">🔁 {{ tweet_reposts }}</div>{% endif %}
+        {% if tweet_likes %}<div class="stat-item">❤️ {{ tweet_likes }}</div>{% endif %}
+        {% if tweet_bookmarks %}<div class="stat-item">🔖 {{ tweet_bookmarks }}</div>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- 下半部分：中文大白话精翻 + 内行深度详解（双核呈现） -->
+    <div class="translation-container">
+      
+      <!-- 1. 原文译文 -->
+      <div class="trans-section">
+        <div class="section-tag trans-tag">
+          <span>译文</span>
+        </div>
+        <div class="direct-translation">
+          {{ chinese_translation }}
+        </div>
+      </div>
+
+      {% if detailed_explanation and detailed_explanation|length > 0 %}
+      <!-- 分割线 -->
+      <div class="section-divider"></div>
+
+      <!-- 2. 深度详解与内行剖析 -->
+      <div class="explain-section">
+        <div class="section-tag explain-tag">
+          <span>💡 深度详解</span>
+        </div>
+        <div class="bullets-wrapper">
+          {% for bullet in detailed_explanation %}
+          <div class="bullet-item">
+            <div class="bullet-num">0{{ loop.index }}</div>
+            <div class="bullet-text">{{ bullet }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+    </div>
+
+  </div>
+  <!-- 底部纯净安全区：严禁放置任何内容，预留给抖音播放界面的发布者 ID、标题文案、音乐唱片和底部导航栏，保证 100% 不被遮挡 -->
+</body>
+</html>
