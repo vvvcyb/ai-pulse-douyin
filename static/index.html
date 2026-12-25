@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Pulse · 抖音极简审校工作台 (V0.1)</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Vue 3 CDN -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <!-- Phosphor Icons -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <style>
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(51, 65, 85, 0.7);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(71, 85, 105, 1);
+    }
+
+    /* 3:4 Aspect Ratio */
+    .card-3-4 {
+      aspect-ratio: 3 / 4;
+    }
+  </style>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0f9ff',
+              400: '#38bdf8',
+              500: '#0ea5e9',
+              600: '#0284c7',
+            }
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-[#090d16] text-slate-100 min-h-screen flex flex-col font-sans select-none">
+  <div id="app" class="flex flex-col h-screen overflow-hidden">
+
+    <!-- 顶部导航栏 -->
+    <header class="h-14 border-b border-slate-800/80 bg-[#0c111d]/95 backdrop-blur-md px-6 flex items-center justify-between z-30 shrink-0">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-500 to-sky-400 flex items-center justify-center shadow-lg shadow-sky-500/20">
+          <i class="ph-bold ph-lightning text-white text-lg"></i>
+        </div>
+        <div>
+          <span class="font-bold tracking-tight text-white text-base">AI PULSE</span>
+          <span class="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">抖音极简审校工作台 V0.1</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <!-- 抖音发布状态指示灯 -->
+        <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs">
+          <span class="w-2 h-2 rounded-full" :class="douyinLoggedIn ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'"></span>
+          <span class="text-slate-300 font-medium">抖音: {{ douyinLoggedIn ? douyinUserText : '未连接' }}</span>
+          <span v-if="douyinStats" class="text-[11px] text-sky-400 font-mono">
+            (今日配额: {{ douyinStats.published_today }}/{{ douyinStats.max_daily_quota }})
+          </span>
+        </div>
+
+        <button 
+          @click="runAutoPipeline"
+          :disabled="runningPipeline"
+          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium text-xs shadow-md shadow-emerald-500/20 transition-all cursor-pointer">
+          <i class="ph-bold" :class="runningPipeline ? 'ph-spinner animate-spin' : 'ph-lightning'"></i>
+          <span>{{ runningPipeline ? '全网拉取解析中...' : '⚡ 一键自动化一条龙' }}</span>
+        </button>
+        <button 
+          @click="openIngestModal"
+          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs border border-slate-700 transition-all cursor-pointer">
+          <i class="ph-bold ph-plus"></i>
+          <span>＋ 手动投喂</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主体三栏布局 -->
+    <div class="flex-1 flex overflow-hidden">
+
+      <!-- ================= 左栏：待处理推文列表 ================= -->
+      <aside class="w-80 border-r border-slate-800/80 bg-[#090d16] flex flex-col shrink-0">
+        <div class="p-3.5 border-b border-slate-800/60 flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">动态候选池 ({{ tweets.length }})</span>
+          <button @click="loadTweets" class="text-slate-400 hover:text-slate-200 transition-colors p-1" title="刷新列表">
+            <i class="ph ph-arrows-clockwise text-sm" :class="{'animate-spin': loadingTweets}"></i>
+          </button>
+        </div>
+
+        <!-- 列表容器 -->
+        <div class="flex-1 overflow-y-auto p-2.5 space-y-2">
+          <div 
+            v-for="item in tweets" 
+            :key="item.tweet_id"
+            @click="selectTweet(item)"
+            :class="[
+              'p-3 rounded-xl border transition-all cursor-pointer text-left',
+              selectedTweet && selectedTweet.tweet_id === item.tweet_id 
+                ? 'bg-sky-500/10 border-sky-500/50 shadow-md shadow-sky-500/5' 
+                : 'bg-slate-900/50 border-slate-800/60 hover:bg-slate-800/40 hover:border-slate-700'
+            ]">
+            <div class="flex items-center justify-between mb-1.5">
+              <div class="flex items-center gap-2">
+                <div class="w-6 h-6 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden">
+                  {{ item.author_name[0] }}
+                </div>
+                <span class="font-semibold text-xs text-white truncate max-w-[120px]">{{ item.author_name }}</span>
+              </div>
+              <span class="text-[10px] text-amber-400 font-bold">
+                {{ '⭐'.repeat(item.importance_score || 5) }}
+              </span>
+            </div>
+
+            <!-- 标题或原文摘要 -->
+            <p class="text-xs text-slate-300 font-medium line-clamp-2 leading-relaxed mb-1.5">
+              {{ item.hook_title || item.raw_text }}
+            </p>
+
+            <div class="flex items-center justify-between text-[10px] text-slate-500">
+              <span>{{ formatTime(item.created_at) }}</span>
+              <span 
+                v-if="item.status === 'PROCESSED'" 
+                class="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                已出图
+              </span>
+              <span 
+                v-else-if="item.status === 'BLOCKED_SAFETY'" 
+                class="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                安全拦截
+              </span>
+              <span v-else class="text-slate-400">待处理</span>
+            </div>
+          </div>
+
+          <div v-if="tweets.length === 0" class="text-center py-12 text-slate-500 text-xs">
+            <i class="ph ph-tray text-3xl mb-2 block opacity-40"></i>
+            暂无动态，点击右上角粘贴推文
+          </div>
+        </div>
+      </aside>
+
+      <!-- ================= 中栏：3:4 拟真预览视窗 ================= -->
+      <main class="flex-1 bg-[#060911] flex flex-col items-center justify-center p-6 relative overflow-hidden">
+        
+        <div v-if="!selectedTweet" class="text-center text-slate-500">
+          <i class="ph ph-device-mobile text-5xl mb-3 block opacity-30"></i>
+          <p class="text-sm">在左侧选择一条推文，或粘贴新推文开始 30 秒快速审阅</p>
+        </div>
+
+        <div v-else class="flex flex-col items-center max-h-full">
+          <!-- 顶部状态栏提示 -->
+          <div class="mb-3 flex items-center justify-between w-full max-w-[480px]">
+            <div class="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 text-xs text-slate-300">
+              <i class="ph-bold ph-device-mobile text-sky-400"></i>
+              <span>抖音 3:4 爆款信息流卡片 (1080×1440)</span>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span v-if="isRerendering" class="text-xs text-sky-400 flex items-center gap-1.5 animate-pulse">
+                <i class="ph-bold ph-spinner animate-spin"></i>
+                <span>重新排版出图中...</span>
+              </span>
+              <button 
+                v-if="currentCardImage"
+                @click="openFullImage"
+                class="text-xs text-slate-400 hover:text-sky-400 flex items-center gap-1 px-2 py-1 rounded bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition-colors"
+                title="在新标签页查看高清原图">
+                <i class="ph ph-arrows-out-simple"></i>
+                <span>原图</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 手机外壳 (iPhone 3:4 比例模拟框) -->
+          <div class="relative card-3-4 h-[650px] max-h-[76vh] bg-black rounded-[36px] p-2.5 shadow-2xl shadow-sky-950/30 border border-slate-800/90 flex flex-col group">
+            
+            <!-- 手机边框顶部灵动岛 -->
+            <div class="absolute top-4 left-1/2 -translate-x-1/2 w-20 h-4 bg-slate-950 rounded-full z-20 flex items-center justify-end px-2">
+              <div class="w-2 h-2 rounded-full bg-slate-800"></div>
+            </div>
+
+            <!-- 屏幕显示区 -->
+            <div class="relative w-full h-full rounded-[28px] overflow-hidden bg-slate-950 flex items-center justify-center">
+              
+              <!-- 渲染好的图片展示 -->
+              <img 
+                v-if="currentCardImage" 
+                :src="currentCardImage" 
+                alt="Tweet Card"
+                class="w-full h-full object-cover select-none transition-opacity duration-300"
+                :class="{'opacity-50': isRerendering}"
+              />
+
+              <!-- 无图片时的占位占位符 -->
+              <div v-else class="text-center p-6 text-slate-500">
+                <i class="ph ph-image-square text-4xl mb-2 block opacity-40"></i>
+                <span class="text-xs">点击右侧「重新生成图片」出图</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 底部提示 -->
+          <div class="mt-3 text-[11px] text-slate-500 flex items-center gap-2">
+            <span>✨ 顶部原推截图 (带头像/ID/时间) + 底部中文精读，杜绝视觉疲劳</span>
+          </div>
+        </div>
+      </main>
+
+      <!-- ================= 右栏：30秒极简可控字段编辑器 ================= -->
+      <aside class="w-[460px] border-l border-slate-800/80 bg-[#090d16] flex flex-col shrink-0">
+        
+        <div v-if="!selectedTweet" class="flex-1 flex items-center justify-center p-6 text-slate-500 text-xs text-center">
+          请先在左侧选择推文进入审校
+        </div>
+
+        <div v-else class="flex-1 flex flex-col overflow-hidden">
+          
+          <!-- 编辑器顶部 -->
+          <div class="p-3.5 border-b border-slate-800/60 flex items-center justify-between bg-slate-900/40 shrink-0">
+            <div class="flex items-center gap-2">
+              <i class="ph-bold ph-sliders-horizontal text-sky-400 text-sm"></i>
+              <span class="text-xs font-bold text-white uppercase tracking-wider">30 秒作品审校微调面板</span>
+            </div>
+            <span class="text-[11px] text-slate-400">修改后点下方「重新生成图片」</span>
+          </div>
+
+          <!-- 表单滚动区 -->
+          <div class="flex-1 overflow-y-auto p-4 space-y-4">
+            
+            <!-- 字段 1：抖音吸睛大标题 -->
+            <div class="bg-slate-900/50 p-3 rounded-xl border border-slate-800/80">
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <span class="text-sky-400">#1</span>
+                  <span>抖音吸睛大标题</span>
+                </label>
+                <div class="flex items-center gap-2">
+                  <span 
+                    :class="[
+                      'text-[10px] px-1.5 py-0.5 rounded font-mono',
+                      editorForm.hook_title.length > 20 ? 'bg-amber-500/20 text-amber-400' : 'text-slate-400'
+                    ]">
+                    {{ editorForm.hook_title.length }}/20字
+                  </span>
+                  <span 
+                    v-if="complianceBadge.checked" 
+                    :class="[
+                      'text-[10px] px-1.5 py-0.5 rounded font-medium',
+                      complianceBadge.hasReplacements ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-400'
+                    ]">
+                    {{ complianceBadge.hasReplacements ? '已合规清洗极限词' : '安全通过' }}
+                  </span>
+                </div>
+              </div>
+              <input 
+                type="text" 
+                v-model="editorForm.hook_title" 
+                @input="onTitleInput"
+                placeholder="例如：奥特曼最新发声：算力不再是唯一瓶颈！"
+                class="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500 transition-colors font-medium"
+              />
+            </div>
+
+            <!-- 字段 2：推特截图元信息 (具体发推时间与英文原文) -->
+            <div class="bg-slate-900/50 p-3 rounded-xl border border-slate-800/80 space-y-3">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <span class="text-sky-400">#2</span>
+                  <span>真实推特截图参数</span>
+                </label>
+                <span class="text-[10px] text-slate-400">确保头像、ID、发布时间真实还原</span>
+              </div>
+
+              <!-- 发推人权威身份 (推截图上方大字显示) -->
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">推主权威身份 (推截图上方置顶大字)</label>
+                <input 
+                  type="text" 
+                  v-model="editorForm.author_title" 
+                  placeholder="例如：Meta 首席AI科学家 / 图灵奖得主"
+                  class="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-sky-300 focus:outline-none focus:border-sky-500 font-semibold"
+                />
+              </div>
+
+              <!-- 具体发推时间 -->
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">推文具体时间 (显示在卡片原文下方)</label>
+                <input 
+                  type="text" 
+                  v-model="editorForm.published_exact_time" 
+                  placeholder="例如：2026年9月13日 14:30"
+                  class="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500 font-mono"
+                />
+              </div>
+
+              <!-- 英文原文 -->
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">英文原文内容</label>
+                <textarea 
+                  v-model="editorForm.original_text" 
+                  rows="3"
+                  class="w-full bg-slate-950 border border-slate-700/80 rounded-lg p-2.5 text-xs text-slate-300 focus:outline-none focus:border-sky-500 leading-relaxed font-sans"
+                ></textarea>
+              </div>
+            </div>
+
+            <!-- 字段 3：中文精翻与深度详解 (双核驱动) -->
+            <div class="bg-slate-900/50 p-3 rounded-xl border border-slate-800/80 space-y-3">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <span class="text-sky-400">#3</span>
+                  <span>中文内容精读呈现 (精翻 + 详解)</span>
+                </label>
+                <span class="text-[10px] text-sky-400 font-medium">双核排版 · 预留安全区</span>
+              </div>
+
+              <!-- 3.1 译文 -->
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">译文</label>
+                <textarea 
+                  v-model="editorForm.clean_translation" 
+                  rows="3"
+                  placeholder="输入通俗准确的中文译文..."
+                  class="w-full bg-slate-950 border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-sky-500 leading-relaxed"
+                ></textarea>
+              </div>
+
+              <!-- 3.2 卡片要点 (2~3条短句) -->
+              <div class="space-y-2 pt-1 border-t border-slate-800/60">
+                <div class="flex items-center justify-between">
+                  <label class="text-[11px] text-amber-400 font-medium">💡 卡片精炼要点 (2~3条短句，印在卡片上)</label>
+                  <button 
+                    v-if="editorForm.key_bullets.length < 4"
+                    @click="addBullet" 
+                    class="text-[10px] text-sky-400 hover:text-sky-300 flex items-center gap-0.5">
+                    <i class="ph-bold ph-plus"></i> 加一条
+                  </button>
+                </div>
+
+                <div v-for="(bullet, idx) in editorForm.key_bullets" :key="idx" class="flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-md bg-amber-500/20 text-amber-400 text-xs font-bold flex items-center justify-center shrink-0">
+                    0{{ idx + 1 }}
+                  </span>
+                  <input 
+                    type="text" 
+                    v-model="editorForm.key_bullets[idx]"
+                    placeholder="输入精炼要点..."
+                    class="flex-1 bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
+                  />
+                  <button 
+                    v-if="editorForm.key_bullets.length > 1"
+                    @click="removeBullet(idx)" 
+                    class="text-slate-500 hover:text-rose-400 p-1">
+                    <i class="ph ph-trash text-sm"></i>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 3.3 详细深度解读 -->
+              <div class="pt-1 border-t border-slate-800/60">
+                <label class="block text-[11px] text-emerald-400 font-medium mb-1">📖 深度解读 (文案尾随解读，行家洞察视角，不露AI痕迹)</label>
+                <textarea 
+                  v-model="editorForm.detailed_analysis" 
+                  rows="4"
+                  placeholder="输入内行深度技术背景与实质逻辑剖析..."
+                  class="w-full bg-slate-950 border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-sky-500 leading-relaxed"
+                ></textarea>
+              </div>
+            </div>
+
+            <!-- 字段 4：抖音文案一览 -->
+            <div class="bg-slate-900/50 p-3 rounded-xl border border-slate-800/80 space-y-2">
+              <label class="block text-xs font-semibold text-slate-200">
+                <span class="text-sky-400">#4</span>
+                <span>抖音发布文案预览 (含标签)</span>
+              </label>
+              <div class="bg-slate-950 rounded-lg p-2.5 text-[11px] text-slate-300 font-mono whitespace-pre-wrap leading-relaxed border border-slate-800 max-h-32 overflow-y-auto">
+                {{ formattedDouyinPost }}
+              </div>
+            </div>
+
+          </div>
+
+          <!-- 底部操作按钮栏 -->
+          <div class="p-3.5 border-t border-slate-800/80 bg-[#0c111d] space-y-2 shrink-0">
+            <!-- 重新排版 -->
+            <button 
+              @click="rerenderCards" 
+              :disabled="isRerendering"
+              class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-2 border border-slate-700 transition-all disabled:opacity-50 cursor-pointer">
+              <i class="ph-bold ph-arrows-clockwise text-sm" :class="{'animate-spin': isRerendering}"></i>
+              <span>{{ isRerendering ? '正在重新排版出图中...' : '↻ 重新生成图片 (微调预览)' }}</span>
+            </button>
+
+            <!-- 抖音发布双按钮：存草稿 + 直发 -->
+            <div class="grid grid-cols-2 gap-2">
+              <button 
+                @click="publishToDouyin('draft')"
+                :disabled="isPublishing || !selectedTweet"
+                class="py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white font-bold text-xs shadow-md shadow-sky-600/20 flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer">
+                <i class="ph-bold" :class="isPublishing && publishMode === 'draft' ? 'ph-spinner animate-spin' : 'ph-floppy-disk'"></i>
+                <span>{{ isPublishing && publishMode === 'draft' ? '存入草稿中...' : '💾 存为抖音草稿' }}</span>
+              </button>
+
+              <button 
+                @click="publishToDouyin('publish')"
+                :disabled="isPublishing || !selectedTweet || (douyinStats && !douyinStats.can_publish_now)"
+                :title="douyinStats && !douyinStats.can_publish_now ? '频控保护生效中' : '直接推送到抖音信息流'"
+                class="py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer">
+                <i class="ph-bold" :class="isPublishing && publishMode === 'publish' ? 'ph-spinner animate-spin' : 'ph-paper-plane-tilt'"></i>
+                <span>{{ isPublishing && publishMode === 'publish' ? '正在发布中...' : '🚀 一键发布到抖音' }}</span>
+              </button>
+            </div>
+
+            <!-- 复制文案与标签 -->
+            <button 
+              @click="copyDouyinCaption"
+              class="w-full py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-[11px] flex items-center justify-center gap-1 transition-colors cursor-pointer">
+              <i class="ph ph-copy text-xs"></i>
+              <span>{{ copyStatusText }}</span>
+            </button>
+          </div>
+
+        </div>
+      </aside>
+
+    </div>
+
+    <!-- ================= 模态窗：粘贴一条新推文 ================= -->
+    <div 
+      v-if="showIngestModal" 
+      class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-[#0f172a] border border-slate-800 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
+        <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+          <span class="font-bold text-sm text-white">＋ 粘贴一条新推文出图</span>
+          <button @click="showIngestModal = false" class="text-slate-400 hover:text-white">
+            <i class="ph-bold ph-x text-base"></i>
+          </button>
+        </div>
+
+        <div class="p-5 space-y-4">
+          <!-- X / Twitter 链接一键抓取 -->
+          <div class="p-3 rounded-lg bg-slate-900/80 border border-sky-500/30 space-y-2">
+            <label class="block text-xs font-semibold text-sky-400">🔗 粘贴 X / Twitter 链接一键抓取（免登录，自动带真时间与真互动数）</label>
+            <div class="flex gap-2">
+              <input
+                type="text"
+                v-model="tweetUrlInput"
+                placeholder="https://x.com/sama/status/..."
+                class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
+              />
+              <button
+                @click="fetchFromUrl"
+                :disabled="isFetchingUrl || !tweetUrlInput.trim()"
+                class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap">
+                {{ isFetchingUrl ? '抓取中...' : '一键抓取' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- 博主选择 -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">选择发推人</label>
+            <select 
+              v-model="ingestForm.author_id"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500">
+              <option v-for="a in authors" :key="a.id" :value="a.id">
+                {{ a.name }} ({{ a.title }})
+              </option>
+            </select>
+          </div>
+
+          <!-- 发推具体时间 -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">推特发布具体时间 (选填，默认当前时间)</label>
+            <input 
+              type="text" 
+              v-model="ingestForm.published_exact_time" 
+              placeholder="例如：2026年9月13日 14:30"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+            />
+          </div>
+
+          <!-- 推特原文 -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">推特原文内容 (英文)</label>
+            <textarea 
+              v-model="ingestForm.text" 
+              rows="5"
+              placeholder="在此粘贴推特原文..."
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-xs text-white focus:outline-none focus:border-sky-500 leading-relaxed font-sans"
+            ></textarea>
+          </div>
+        </div>
+
+        <div class="p-4 border-t border-slate-800 bg-slate-900/50 flex items-center justify-end gap-2.5">
+          <button 
+            @click="showIngestModal = false" 
+            class="px-4 py-2 rounded-lg text-xs text-slate-400 hover:text-white">
+            取消
+          </button>
+          <button 
+            @click="submitIngest" 
+            :disabled="isSubmittingIngest || !ingestForm.text.trim()"
+            class="px-5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-white font-semibold text-xs shadow-md shadow-sky-500/20 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
+            <i v-if="isSubmittingIngest" class="ph-bold ph-spinner animate-spin"></i>
+            <span>{{ isSubmittingIngest ? 'AI 正在精简研判出图中...' : '🚀 立即分析并出图' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const { createApp, ref, computed, onMounted } = Vue;
+
+    createApp({
+      setup() {
+        const tweets = ref([]);
+        const authors = ref([]);
+        const selectedTweet = ref(null);
+        const loadingTweets = ref(false);
+        const runningPipeline = ref(false);
+        const showIngestModal = ref(false);
+        const isSubmittingIngest = ref(false);
+        const isRerendering = ref(false);
+        const copyStatusText = ref("📋 复制抖音文案与标签");
+
+        // 抖音自动化状态
+        const douyinLoggedIn = ref(false);
+        const douyinUserText = ref("检测中...");
+        const douyinStats = ref(null);
+        const isPublishing = ref(false);
+        const publishMode = ref("draft");
+
+        const tweetUrlInput = ref("");
+        const isFetchingUrl = ref(false);
+
+        const ingestForm = ref({
+          author_id: "sama",
+          text: "",
+          published_exact_time: "",
+          author_title: "",
+          author_name: "",
+          author_handle: "",
+          author_avatar: "",
+          tweet_url: "",
+          stats: null
+        });
+
+        const editorForm = ref({
+          hook_title: "",
+          author_title: "",
+          published_exact_time: "",
+          original_text: "",
+          is_long_tweet: false,
+          clean_translation: "",
+          key_bullets: ["", ""],
+          detailed_analysis: ""
+        });
+
+        const complianceBadge = ref({
+          checked: false,
+          hasReplacements: false
+        });
+
+        const currentCardImage = computed(() => {
+          if (!selectedTweet.value || !selectedTweet.value.images || selectedTweet.value.images.length === 0) {
+            return null;
+          }
+          return selectedTweet.value.images[0];
+        });
+
+        const formattedDouyinPost = computed(() => {
+          if (!selectedTweet.value) return "";
+          const authorName = selectedTweet.value.author_name || "全球AI领袖";
+          const hashtags = `#${authorName.replace(/\s+/g, '')} #人工智能 #大模型 #科技前沿`;
+          
+          let analysisText = (editorForm.value.detailed_analysis || "").trim();
+          if (!analysisText) {
+            const validBullets = (editorForm.value.key_bullets || []).filter(b => b && b.trim());
+            if (validBullets.length > 0) {
+              analysisText = validBullets.map((b, i) => `0${i+1} ${b}`).join("\n");
+            }
+          }
+          const analysisSection = analysisText ? `\n\n【解读】\n${analysisText}` : "";
+
+          const cleanTitle = (editorForm.value.hook_title || "").replace(/^[【\[\s]+|[】\]\s]+$/g, '');
+          return `📌【${cleanTitle}】\n\n【译文】\n${editorForm.value.clean_translation}${analysisSection}\n\n${hashtags}`;
+        });
+
+        const loadAuthors = async () => {
+          try {
+            const res = await fetch("/api/authors");
+            authors.value = await res.json();
+          } catch (e) {
+            console.error("Failed to load authors", e);
+          }
+        };
+
+        const loadTweets = async () => {
+          loadingTweets.value = true;
+          try {
+            const res = await fetch("/api/tweets");
+            const data = await res.json();
+            tweets.value = data;
+            if (data.length > 0 && !selectedTweet.value) {
+              selectTweet(data[0]);
+            }
+          } catch (e) {
+            console.error("Failed to load tweets", e);
+          } finally {
+            loadingTweets.value = false;
+          }
+        };
+
+        const formatExactNow = () => {
+          const now = new Date();
+          const y = now.getFullYear();
+          const m = now.getMonth() + 1;
+          const d = now.getDate();
+          const hh = String(now.getHours()).padStart(2, '0');
+          const mm = String(now.getMinutes()).padStart(2, '0');
+          return `${y}年${m}月${d}日 ${hh}:${mm}`;
+        };
+
+        const selectTweet = (item) => {
+          selectedTweet.value = item;
+
+          const metaAuthor = (item.meta && item.meta.author) || {};
+          const foundAuthor = authors.value.find(a => a.id === item.author_id);
+          const defaultTitle = metaAuthor.title || (foundAuthor && foundAuthor.title) || "全球科技前沿领袖";
+
+          const metaAnalysis = (item.meta && item.meta.analysis) || {};
+          const metaTweet = (item.meta && item.meta.tweet) || {};
+
+          let bullets = metaAnalysis.detailed_explanation || metaAnalysis.key_bullets || [];
+          if (!Array.isArray(bullets) || bullets.length === 0) {
+            bullets = ["", ""];
+          }
+
+          editorForm.value = {
+            hook_title: metaAnalysis.douyin_hook_title || item.hook_title || "",
+            author_title: defaultTitle,
+            published_exact_time: metaTweet.published_exact_time || formatExactNow(),
+            original_text: metaTweet.raw_text || item.raw_text || "",
+            is_long_tweet: Boolean(metaAnalysis.is_long_tweet),
+            clean_translation: metaAnalysis.clean_translation || item.clean_translation || "",
+            key_bullets: [...bullets],
+            detailed_analysis: metaAnalysis.detailed_analysis || ""
+          };
+
+          onTitleInput();
+        };
+
+        const onTitleInput = async () => {
+          if (!editorForm.value.hook_title) {
+            complianceBadge.value.checked = false;
+            return;
+          }
+          try {
+            const res = await fetch("/api/check_compliance", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: editorForm.value.hook_title })
+            });
+            const data = await res.json();
+            complianceBadge.value = {
+              checked: true,
+              hasReplacements: (data.replacements && data.replacements.length > 0)
+            };
+          } catch (e) {
+            // Ignore check errors
+          }
+        };
+
+        const addBullet = () => {
+          if (editorForm.value.key_bullets.length < 4) {
+            editorForm.value.key_bullets.push("");
+          }
+        };
+
+        const removeBullet = (idx) => {
+          if (editorForm.value.key_bullets.length > 1) {
+            editorForm.value.key_bullets.splice(idx, 1);
+          }
+        };
+
+        const openIngestModal = () => {
+          tweetUrlInput.value = "";
+          ingestForm.value.text = "";
+          ingestForm.value.published_exact_time = formatExactNow();
+          ingestForm.value.author_title = "";
+          ingestForm.value.author_name = "";
+          ingestForm.value.author_handle = "";
+          ingestForm.value.author_avatar = "";
+          ingestForm.value.tweet_url = "";
+          ingestForm.value.stats = null;
+          showIngestModal.value = true;
+        };
+
+        const fetchFromUrl = async () => {
+          if (!tweetUrlInput.value.trim()) return;
+          isFetchingUrl.value = true;
+          try {
+            const res = await fetch("/api/fetch_url", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url: tweetUrlInput.value.trim() })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+              alert(data.detail || "抓取失败");
+              return;
+            }
+            const tw = data.tweet;
+            const existsInList = authors.value.some(a => a.id.toLowerCase() === String(tw.author_id).toLowerCase());
+            if (!existsInList) {
+              authors.value.unshift({
+                id: tw.author_id,
+                name: tw.author_name,
+                title: tw.author_title,
+                handle: tw.author_handle,
+                avatar_url: tw.author_avatar
+              });
+            }
+            ingestForm.value.author_id = tw.author_id;
+            ingestForm.value.text = tw.raw_text || "";
+            ingestForm.value.published_exact_time = tw.published_exact_time || formatExactNow();
+            ingestForm.value.author_title = tw.author_title || "";
+            ingestForm.value.author_name = tw.author_name || "";
+            ingestForm.value.author_handle = tw.author_handle || "";
+            ingestForm.value.author_avatar = tw.author_avatar || "";
+            ingestForm.value.tweet_url = tw.tweet_url || tweetUrlInput.value.trim();
+            ingestForm.value.stats = tw.stats || null;
+          } catch (e) {
+            alert("抓取请求异常: " + e.message);
+          } finally {
+            isFetchingUrl.value = false;
+          }
+        };
+
+        const submitIngest = async () => {
+          isSubmittingIngest.value = true;
+          try {
+            const res = await fetch("/api/ingest", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(ingestForm.value)
+            });
+            if (!res.ok) {
+              const err = await res.json();
+              alert(err.detail || "出图失败");
+              return;
+            }
+            const data = await res.json();
+            showIngestModal.value = false;
+            await loadTweets();
+            const found = tweets.value.find(t => t.tweet_id === data.tweet_id);
+            if (found) selectTweet(found);
+          } catch (e) {
+            alert("请求异常: " + e.message);
+          } finally {
+            isSubmittingIngest.value = false;
+          }
+        };
+
+        const rerenderCards = async () => {
+          if (!selectedTweet.value) return;
+          isRerendering.value = true;
+
+          try {
+            const payload = {
+              tweet_id: selectedTweet.value.tweet_id,
+              author_id: selectedTweet.value.author_id,
+              author_title: editorForm.value.author_title,
+              original_text: editorForm.value.original_text,
+              published_exact_time: editorForm.value.published_exact_time,
+              is_long_tweet: editorForm.value.is_long_tweet,
+              clean_translation: editorForm.value.clean_translation,
+              key_bullets: editorForm.value.key_bullets.filter(b => b.trim()),
+              detailed_analysis: editorForm.value.detailed_analysis,
+              douyin_hook_title: editorForm.value.hook_title
+            };
+
+            const res = await fetch("/api/rerender", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload)
+            });
+
+            if (!res.ok) {
+              const err = await res.json();
+              alert("重新渲染失败: " + (err.detail || "未知错误"));
+              return;
+            }
+
+            const data = await res.json();
+
+            // Update images and metadata
+            selectedTweet.value.images = data.images;
+            if (selectedTweet.value.meta) {
+              selectedTweet.value.meta.analysis = data.analysis;
+            }
+
+            // Sync list item
+            const inList = tweets.value.find(t => t.tweet_id === selectedTweet.value.tweet_id);
+            if (inList) inList.hook_title = editorForm.value.hook_title;
+
+          } catch (e) {
+            alert("网络错误: " + e.message);
+          } finally {
+            setTimeout(() => {
+              isRerendering.value = false;
+            }, 300);
+          }
+        };
+
+        const copyDouyinCaption = () => {
+          if (!formattedDouyinPost.value) return;
+          navigator.clipboard.writeText(formattedDouyinPost.value).then(() => {
+            copyStatusText.value = "✅ 已复制抖音文案到剪贴板！";
+            setTimeout(() => {
+              copyStatusText.value = "📋 复制抖音文案与标签";
+            }, 2500);
+          }).catch(() => {
+            alert("复制失败，请手动选择复制");
+          });
+        };
+
+        const openFullImage = () => {
+          if (currentCardImage.value) {
+            window.open(currentCardImage.value, '_blank');
+          }
+        };
+
+        const formatTime = (ts) => {
+          if (!ts) return "刚刚";
+          const diff = Math.floor(Date.now() / 1000) - ts;
+          if (diff < 60) return "刚刚";
+          if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+          if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+          return `${Math.floor(diff / 86400)} 天前`;
+        };
+
+        const runAutoPipeline = async () => {
+          runningPipeline.value = true;
+          try {
+            const res = await fetch("/api/pipeline/run", { method: "POST" });
+            const data = await res.json();
+            await loadTweets();
+            if (tweets.value.length > 0) {
+              selectTweet(tweets.value[0]);
+            }
+            alert(`🎉 自动化一条龙处理完成！本次流水线新出图并打包了 ${data.processed_count} 篇素材。`);
+          } catch (e) {
+            alert("自动化流水线执行失败: " + e.message);
+          } finally {
+            runningPipeline.value = false;
+          }
+        };
+
+        const loadDouyinStatus = async () => {
+          try {
+            const res = await fetch("/api/douyin/status");
+            const data = await res.json();
+            douyinStats.value = data.stats;
+            if (data.logged_in !== undefined) {
+              douyinLoggedIn.value = data.logged_in;
+              douyinUserText.value = data.logged_in ? (data.user_name || "已登录") : "本地素材模式";
+            }
+          } catch (e) {
+            console.error("Failed to load douyin status", e);
+          }
+        };
+
+        const publishToDouyin = async (mode) => {
+          if (!selectedTweet.value) {
+            alert("请先在左侧选择一条推文！");
+            return;
+          }
+          if (!douyinLoggedIn.value) {
+            alert("⚠️ 抖音尚未登录！请在终端运行 `python publisher.py --login` 调起浏览器扫码登录一次即可。");
+            return;
+          }
+          if (mode === 'publish' && douyinStats.value && !douyinStats.value.can_publish_now) {
+            if (douyinStats.value.remaining_quota <= 0) {
+              alert("⚠️ 今日发布已达到防风控上限 (3/3 条)，为保护账号权重，今日停止直发。");
+              return;
+            } else {
+              const waitMins = Math.round(douyinStats.value.next_available_in_seconds / 60);
+              alert(`⚠️ 两次发布间隔过近（防封控保护），请等待 ${waitMins} 分钟后再试。或选择【存为草稿】。`);
+              return;
+            }
+          }
+
+          const actionLabel = mode === 'draft' ? "存为抖音草稿箱" : "立即发布到抖音信息流";
+          if (!confirm(`确定将当前作品【${actionLabel}】吗？`)) {
+            return;
+          }
+
+          isPublishing.value = true;
+          publishMode.value = mode;
+
+          try {
+            const res = await fetch("/api/douyin/publish", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                tweet_id: selectedTweet.value.tweet_id,
+                mode: mode,
+                ignore_rate_limit: false
+              })
+            });
+
+            if (!res.ok) {
+              const err = await res.json();
+              alert("❌ 操作失败: " + (err.detail || "未知错误"));
+              return;
+            }
+
+            const data = await res.json();
+            alert(`🎉 操作成功！已成功将《${data.title}》【${mode === 'draft' ? '存入抖音草稿箱' : '发布到抖音'}】！`);
+            await loadDouyinStatus();
+            await loadTweets();
+          } catch (e) {
+            alert("请求异常: " + e.message);
+          } finally {
+            isPublishing.value = false;
+          }
+        };
+
+        onMounted(() => {
+          loadAuthors();
+          loadTweets();
+          loadDouyinStatus();
+        });
+
+        return {
+          tweets,
+          authors,
+          selectedTweet,
+          loadingTweets,
+          runningPipeline,
+          showIngestModal,
+          isSubmittingIngest,
+          isRerendering,
+          copyStatusText,
+          currentCardImage,
+          ingestForm,
+          editorForm,
+          complianceBadge,
+          formattedDouyinPost,
+          selectTweet,
+          onTitleInput,
+          addBullet,
+          removeBullet,
+          openIngestModal,
+          tweetUrlInput,
+          isFetchingUrl,
+          fetchFromUrl,
+          submitIngest,
+          rerenderCards,
+          copyDouyinCaption,
+          openFullImage,
+          formatTime,
+          loadTweets,
+          runAutoPipeline,
+          douyinLoggedIn,
+          douyinUserText,
+          douyinStats,
+          isPublishing,
+          publishMode,
+          loadDouyinStatus,
+          publishToDouyin
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
